@@ -8,11 +8,13 @@ on:
           - bump-minor
           - bump-patch
 
+permissions: {}
 
 jobs:
   build:
     uses: ./.github/workflows/build.yaml
-    secrets: inherit
+    secrets:
+      dockerhub-auth-token: ${{ secrets.DOCKERHUB_RO_AUTH }}
     permissions:
       contents: read
       id-token: write
@@ -24,7 +26,8 @@ jobs:
     uses: gardener/cc-utils/.github/workflows/release.yaml@v1
     needs:
       - build
-    secrets: inherit
+    secrets:
+      slack-token: ${{ secrets.SLACK_APP_TOKEN_GARDENER_CICD }}
     permissions:
       contents: write
       id-token: write

@@ -6,6 +6,8 @@ on:
   pull_request_review:
     types: [submitted, edited, dismissed]
 
+permissions: {}
+
 jobs:
   pr-review-timeline:
     runs-on: ubuntu-latest
