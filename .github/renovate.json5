@@ -1,0 +1,55 @@
+{
+  $schema: 'https://docs.renovatebot.com/renovate-schema.json',
+  extends: [
+    'helpers:pinGitHubActionDigests',
+    'config:recommended',
+    ':semanticCommitsDisabled',
+    'github>gardener/ci-infra//config/renovate/makefile-versions.json5',
+    'github>gardener/ci-infra//config/renovate/group-go-updates.json5',
+  ],
+  labels: ['kind/enhancement'],
+  prFooter: '**Release note**:\n```other dependency\nNONE\n```',
+  postUpdateOptions: ['gomodTidy'],
+  rebaseWhen: 'conflicted',
+  separateMinorPatch: true,
+  automerge: false,
+  packageRules: [
+    {
+      matchDatasources: ['go'],
+      matchPackageNames: ['k8s.io/*', 'sigs.k8s.io/controller-runtime'],
+      matchUpdateTypes: ['major', 'minor'],
+      dependencyDashboardApproval: true,
+    },
+    {
+      // Keep Go module directives independent of builder patch releases.
+      matchManagers: ['gomod'],
+      matchPackageNames: ['go'],
+      matchUpdateTypes: ['patch'],
+      enabled: false,
+    },
+    {
+      matchDatasources: ['docker'],
+      pinDigests: true,
+    },
+    {
+      // Keep kind nodes on the minor used by repository CI.
+      matchDatasources: ['docker'],
+      matchPackageNames: ['kindest/node'],
+      matchUpdateTypes: ['major', 'minor'],
+      enabled: false,
+    },
+    {
+      // This image is built and loaded locally by the test setup.
+      matchDatasources: ['docker'],
+      matchPackageNames: ['aws-emulator'],
+      enabled: false,
+    },
+    {
+      matchDatasources: ['kubernetes-api'],
+      enabled: false,
+    },
+  ],
+  kubernetes: {
+    managerFilePatterns: ['/^hack/e2e-test/infrastructure/.+\\.ya?ml$/'],
+  },
+}
