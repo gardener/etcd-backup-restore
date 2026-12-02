@@ -45,6 +45,13 @@
       enabled: false,
     },
     {
+      // The e2e setup builds this repository's chart image locally.
+      matchFileNames: ['chart/etcd-backup-restore/values.yaml'],
+      matchDatasources: ['docker'],
+      matchPackageNames: ['europe-docker.pkg.dev/gardener-project/public/gardener/etcdbrctl'],
+      enabled: false,
+    },
+    {
       matchDatasources: ['kubernetes-api'],
       enabled: false,
     },
@@ -52,4 +59,13 @@
   kubernetes: {
     managerFilePatterns: ['/^hack/e2e-test/infrastructure/.+\\.ya?ml$/'],
   },
+  customManagers: [
+    {
+      customType: 'regex',
+      managerFilePatterns: ["/^chart/etcd-backup-restore/values\\.yaml$/"],
+      matchStrings: ["repository:[ \\t]+(?<depName>[^\\s\"']+)\\r?\\n(?<indentation>[ \\t]+)tag:[ \\t]+[\"']?(?<currentValue>[^\\s\"'@]+)(?:@(?<currentDigest>sha256:[a-f0-9]{64}))?[\"']?"],
+      datasourceTemplate: 'docker',
+      autoReplaceStringTemplate: "repository: {{{depName}}}\n{{{indentation}}}tag: {{{newValue}}}{{#if newDigest}}@{{{newDigest}}}{{/if}}",
+    },
+  ],
 }
