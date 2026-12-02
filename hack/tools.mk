@@ -23,13 +23,23 @@ GO_ADD_LICENSE    := $(TOOLS_BIN_DIR)/addlicense
 GOLANGCI_LINT     := $(TOOLS_BIN_DIR)/golangci-lint
 
 # Tool Versions
+# renovate: datasource=github-releases depName=securego/gosec
 GOSEC_VERSION             ?= v2.22.2
+# renovate: datasource=github-releases depName=helm/helm
 HELM_VERSION              ?= v3.17.2
+# renovate: datasource=github-releases depName=kubernetes-sigs/kind
 KIND_VERSION              ?= v0.27.0
+# renovate: datasource=github-releases depName=kubernetes/kubernetes
 KUBECTL_VERSION           ?= v1.32.3
+# renovate: datasource=go depName=github.com/incu6us/goimports-reviser/v3
 GOIMPORTS_REVISER_VERSION ?= v3.9.1
+# renovate: datasource=go depName=github.com/google/addlicense
 GO_ADD_LICENSE_VERSION    ?= v1.1.1
+# renovate: datasource=go depName=github.com/golangci/golangci-lint/v2
 GOLANGCI_LINT_VERSION     ?= v2.8.0
+GOIMPORTS_VERSION         ?= $(call version_gomod,golang.org/x/tools)
+
+version_gomod = $(shell go list -f '{{ .Version }}' -m $(1))
 
 # Use this "function" to add the version file as a prerequisite for the tool target: e.g.
 #   $(HELM): $(call tool_version_file,$(HELM),$(HELM_VERSION))
@@ -39,6 +49,7 @@ tool_version_file = $(TOOLS_BIN_DIR)/.version_$(subst $(TOOLS_BIN_DIR)/,,$(1))_$
 # This way, we can generically determine, which version was installed without calling each and every binary explicitly.
 $(TOOLS_BIN_DIR)/.version_%:
 	@version_file=$@; rm -f $${version_file%_*}*
+	@mkdir -p $(TOOLS_BIN_DIR)
 	@touch $@
 
 .PHONY: clean-tools-bin
@@ -66,16 +77,16 @@ $(KIND): $(call tool_version_file,$(KIND),$(KIND_VERSION))
 	curl -fLo $(KIND) --retry 5 --retry-delay 5 https://kind.sigs.k8s.io/dl/$(KIND_VERSION)/kind-$(SYSTEM_NAME)-$(SYSTEM_ARCH)
 	chmod +x $(KIND)
 
-$(GOIMPORTS):
-	GOBIN=$(abspath $(TOOLS_BIN_DIR)) go install golang.org/x/tools/cmd/goimports@latest
+$(GOIMPORTS): go.mod $(call tool_version_file,$(GOIMPORTS),$(GOIMPORTS_VERSION))
+	GOBIN=$(abspath $(TOOLS_BIN_DIR)) go install golang.org/x/tools/cmd/goimports@$(GOIMPORTS_VERSION)
 
-$(GOIMPORTS_REVISER):
+$(GOIMPORTS_REVISER): $(call tool_version_file,$(GOIMPORTS_REVISER),$(GOIMPORTS_REVISER_VERSION))
 	GOBIN=$(abspath $(TOOLS_BIN_DIR)) go install github.com/incu6us/goimports-reviser/v3@$(GOIMPORTS_REVISER_VERSION)
 
-$(GO_ADD_LICENSE):
+$(GO_ADD_LICENSE): $(call tool_version_file,$(GO_ADD_LICENSE),$(GO_ADD_LICENSE_VERSION))
 	GOBIN=$(abspath $(TOOLS_BIN_DIR)) go install github.com/google/addlicense@$(GO_ADD_LICENSE_VERSION)
 
-$(GOLANGCI_LINT):
+$(GOLANGCI_LINT): $(call tool_version_file,$(GOLANGCI_LINT),$(GOLANGCI_LINT_VERSION))
 	# CGO_ENABLED has to be set to 1 in order for golangci-lint to be able to load plugins
 	# see https://github.com/golangci/golangci-lint/issues/1276
 	GOBIN=$(abspath $(TOOLS_BIN_DIR)) CGO_ENABLED=1 go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
