@@ -4,6 +4,6 @@
     "github-actions"
   ],
   "extends": [
-    "helpers:pinGitHubActionDigests"
+    "github>gardener/ci-infra//config/renovate/recommended.json5"
   ]
 }
