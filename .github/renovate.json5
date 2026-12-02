@@ -4,6 +4,7 @@
     'helpers:pinGitHubActionDigests',
     'config:recommended',
     ':semanticCommitsDisabled',
+    'customManagers:dockerfileVersions',
     'github>gardener/ci-infra//config/renovate/makefile-versions.json5',
     'github>gardener/ci-infra//config/renovate/group-go-updates.json5',
   ],
@@ -13,7 +14,19 @@
   rebaseWhen: 'conflicted',
   separateMinorPatch: true,
   automerge: false,
+  customDatasources: {
+    'aws-emulator-lts': {
+      defaultRegistryUrlTemplate: 'https://downloads.aws.com/aws-emulator/packages/aws-emulator/LTS/versions.json',
+      transformTemplates: [
+        '{"releases": [versions[productId = "aws-emulator" and releaseStream = "LTS"].{"version": $replace(version, /\\.(\\d+)$/, "-$1")}]}',
+      ],
+    },
+  },
   packageRules: [
+    {
+      matchDatasources: ['custom.aws-emulator-lts'],
+      versioning: 'regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-(?<build>\\d+)$',
+    },
     {
       matchDatasources: ['go'],
       matchPackageNames: ['k8s.io/*', 'sigs.k8s.io/controller-runtime'],
