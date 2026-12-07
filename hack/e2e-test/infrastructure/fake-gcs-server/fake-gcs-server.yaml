@@ -18,7 +18,7 @@ spec:
     spec:
       containers:
         - name: fake-gcs-server
-          image: fsouza/fake-gcs-server:1.52.3
+          image: fsouza/fake-gcs-server:1.52.3@sha256:666f86b873120818b10a5e68d99401422fcf8b00c1f27fe89599c35236f48b4c
           imagePullPolicy: IfNotPresent
           args: ["-scheme", "both", "-public-host" , "fake-gcs.default:8000", "-backend", "memory"]
           ports:

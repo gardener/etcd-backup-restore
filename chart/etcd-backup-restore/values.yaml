@@ -2,12 +2,12 @@ images:
   # Image to use for changing backup bucket permissions
   changeBackupBucketPermissions:
     repository: europe-docker.pkg.dev/gardener-project/public/3rd/alpine
-    tag: 3.20.3
+    tag: 3.20.3@sha256:1e42bbe2508154c9126d48c2b8a75420c3544343bf86fd041fb7527e017a4b4a
     pullPolicy: IfNotPresent
   # etcd image to use
   etcdWrapper:
     repository: europe-docker.pkg.dev/gardener-project/public/gardener/etcd-wrapper
-    tag: latest
+    tag: v0.8.4@sha256:3a468ae0f885fb134f5231dd14ff628527c1f0411ea4e8af8047a2e0974ced3f
     pullPolicy: IfNotPresent
   # etcd-backup-restore image to use
   etcdBackupRestore:
@@ -109,6 +109,7 @@ backup:
   #   accessKeyID: access-key-id-with-route53-privileges
   #   endpoint: endpoint-override-for-s3 # optional
   #   s3ForcePathStyle: "true" # optional
+  #   insecureSkipVerify: "false" # optional
   #   sseCustomerKey: aes-256-sse-customer-key # optional
   #   sseCustomerAlgorithm: aes-256-sse-customer-algorithm # optional
   #   roleARN: arn:aws:iam::123456789012:role/role-name

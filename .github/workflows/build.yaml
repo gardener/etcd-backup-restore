@@ -10,10 +10,16 @@ on:
         description: |
           the mode to use. either `snapshot` or `release`. Will affect effective version, as well
           as target-oci-registry.
+    secrets:
+      dockerhub-auth-token:
+        required: false
+        description: Read-only Docker Hub credential for pulling base images.
+
+permissions: {}
 
 jobs:
   prepare:
-    uses: gardener/cc-utils/.github/workflows/prepare.yaml@v1
+    uses: gardener/cc-utils/.github/workflows/prepare.yaml@00522ef3e8504bc7be46394a239a390f112336f6 # 1.2883.0
     with:
       mode: ${{ inputs.mode }}
     permissions:
@@ -23,12 +29,15 @@ jobs:
     name: Build OCI-Images
     needs:
       - prepare
+      - unit-test
+      - sast-lint
     permissions:
       contents: read
       packages: write
       id-token: write
-    secrets: inherit
-    uses: gardener/cc-utils/.github/workflows/oci-ocm.yaml@v1
+    secrets:
+      dockerhub-auth-token: ${{ secrets.dockerhub-auth-token }}
+    uses: gardener/cc-utils/.github/workflows/oci-ocm.yaml@00522ef3e8504bc7be46394a239a390f112336f6 # 1.2883.0
     strategy:
       matrix:
         args:
@@ -54,15 +63,15 @@ jobs:
       oci-repository: ${{ matrix.args.oci-repository }}
       oci-platforms: linux/amd64,linux/arm64
       ocm-labels: ${{ toJSON(matrix.args.ocm-labels) }}
-      extra-tags: latest
+      extra-tags: ${{ (inputs.mode == 'release' || (github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) && 'latest' || '' }}
 
   unit-test:
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: gardener/cc-utils/.github/actions/trusted-checkout@v1
-      - uses: actions/setup-go@v5
+      - uses: gardener/cc-utils/.github/actions/trusted-checkout@00522ef3e8504bc7be46394a239a390f112336f6 # 1.2883.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: "1.26"
       - name: run-unittests
@@ -73,7 +82,7 @@ jobs:
           .ci/unit_test |& tee /tmp/blobs.d/unit-test-log.txt
           tar czf /tmp/blobs.d/unit-test-log.tar.gz /tmp/blobs.d/unit-test-log.txt
       - name: add-test-results-to-component-descriptor
-        uses: gardener/cc-utils/.github/actions/export-ocm-fragments@v1
+        uses: gardener/cc-utils/.github/actions/export-ocm-fragments@00522ef3e8504bc7be46394a239a390f112336f6 # 1.2883.0
         with:
           blobs-directory: /tmp/blobs.d
           ocm-resources: |
@@ -92,10 +101,10 @@ jobs:
   #       custom setup, retrieving hyperscaler-secrets, which need to be migrated to OIDC-auth).
 
   sast-lint:
-    uses: gardener/cc-utils/.github/workflows/sastlint-ocm.yaml@v1
+    uses: gardener/cc-utils/.github/workflows/sastlint-ocm.yaml@00522ef3e8504bc7be46394a239a390f112336f6 # 1.2883.0
     permissions:
       contents: read
     with:
       linter: gosec
       run: .ci/check
-      go-version: "1.26"
+      go-version-file: go.mod

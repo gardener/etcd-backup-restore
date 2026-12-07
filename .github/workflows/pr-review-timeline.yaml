@@ -6,6 +6,8 @@ on:
   pull_request_review:
     types: [submitted, edited, dismissed]
 
+permissions: {}
+
 jobs:
   pr-review-timeline:
     runs-on: ubuntu-latest
@@ -14,7 +16,7 @@ jobs:
       pull-requests: read
     steps:
       - name: PR Review Timeline
-        uses: shreyas-s-rao/pr-review-timeline@v0.2.2
+        uses: shreyas-s-rao/pr-review-timeline@38f44fa1f3883e3e6352c754bbb72495bfe90a2e # v0.2.2
         id: timeline
       - name: Output Timeline JSON
         env:
@@ -22,7 +24,7 @@ jobs:
         run: |
           printf '%s\n' "$TIMELINE_JSON" > pr_review_timeline.json
       - name: Upload Timeline Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: pr-review-timeline
           path: pr_review_timeline.json

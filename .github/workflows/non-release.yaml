@@ -3,19 +3,22 @@ on:
   push:
   pull_request:
 
+permissions: {}
+
 jobs:
   build:
     uses: ./.github/workflows/build.yaml
     with:
       mode: snapshot
-    secrets: inherit
+    secrets:
+      dockerhub-auth-token: ${{ secrets.DOCKERHUB_RO_AUTH }}
     permissions:
       contents: read
       packages: write
       id-token: write
 
   component-descriptor:
-    uses: gardener/cc-utils/.github/workflows/post-build.yaml@v1
+    uses: gardener/cc-utils/.github/workflows/post-build.yaml@00522ef3e8504bc7be46394a239a390f112336f6 # 1.2883.0
     needs:
       - build
     permissions:

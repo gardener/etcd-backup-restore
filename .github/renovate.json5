@@ -1,0 +1,84 @@
+{
+  $schema: 'https://docs.renovatebot.com/renovate-schema.json',
+  extends: [
+    'helpers:pinGitHubActionDigests',
+    'config:recommended',
+    ':semanticCommitsDisabled',
+    'customManagers:dockerfileVersions',
+    'github>gardener/ci-infra//config/renovate/makefile-versions.json5',
+    'github>gardener/ci-infra//config/renovate/group-go-updates.json5',
+  ],
+  labels: ['kind/enhancement'],
+  prFooter: '**Release note**:\n```other dependency\nNONE\n```',
+  postUpdateOptions: ['gomodTidy'],
+  rebaseWhen: 'conflicted',
+  separateMinorPatch: true,
+  automerge: false,
+  customDatasources: {
+    'aws-emulator-lts': {
+      defaultRegistryUrlTemplate: 'https://downloads.aws.com/aws-emulator/packages/aws-emulator/LTS/versions.json',
+      transformTemplates: [
+        '{"releases": [versions[productId = "aws-emulator" and releaseStream = "LTS"].{"version": $replace(version, /\\.(\\d+)$/, "-$1")}]}',
+      ],
+    },
+  },
+  packageRules: [
+    {
+      matchDatasources: ['custom.aws-emulator-lts'],
+      versioning: 'regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-(?<build>\\d+)$',
+    },
+    {
+      matchDatasources: ['go'],
+      matchPackageNames: ['k8s.io/*', 'sigs.k8s.io/controller-runtime'],
+      matchUpdateTypes: ['major', 'minor'],
+      dependencyDashboardApproval: true,
+    },
+    {
+      // Keep Go module directives independent of builder patch releases.
+      matchManagers: ['gomod'],
+      matchPackageNames: ['go'],
+      matchUpdateTypes: ['patch'],
+      enabled: false,
+    },
+    {
+      matchDatasources: ['docker'],
+      pinDigests: true,
+    },
+    {
+      // Keep kind nodes on the minor used by repository CI.
+      matchDatasources: ['docker'],
+      matchPackageNames: ['kindest/node'],
+      matchUpdateTypes: ['major', 'minor'],
+      enabled: false,
+    },
+    {
+      // This image is built and loaded locally by the test setup.
+      matchDatasources: ['docker'],
+      matchPackageNames: ['aws-emulator'],
+      enabled: false,
+    },
+    {
+      // The e2e setup builds this repository's chart image locally.
+      matchFileNames: ['chart/etcd-backup-restore/values.yaml'],
+      matchDatasources: ['docker'],
+      matchPackageNames: ['europe-docker.pkg.dev/gardener-project/public/gardener/etcdbrctl'],
+      enabled: false,
+    },
+    {
+      matchDatasources: ['kubernetes-api'],
+      enabled: false,
+    },
+  ],
+  kubernetes: {
+    managerFilePatterns: ['/^hack/e2e-test/infrastructure/.+\\.ya?ml$/'],
+  },
+  customManagers: [
+    {
+      customType: 'regex',
+      managerFilePatterns: ["/^chart/etcd-backup-restore/values\\.yaml$/"],
+      matchStrings: ["repository:[ \\t]+(?<depName>[^\\s\"']+)\\r?\\n(?<indentation>[ \\t]+)tag:[ \\t]+[\"']?(?<currentValue>[^\\s\"'@]+)(?:@(?<currentDigest>sha256:[a-f0-9]{64}))?[\"']?"],
+      datasourceTemplate: 'docker',
+      autoReplaceStringTemplate: "repository: {{{depName}}}\n{{{indentation}}}tag: {{{newValue}}}{{#if newDigest}}@{{{newDigest}}}{{/if}}",
+    },
+  ],
+}
