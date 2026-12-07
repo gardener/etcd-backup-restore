@@ -1,4 +1,4 @@
-release-branch-template: release-v$major.$minor # e.g. release-v1.0
+release-branch-template: hotfix-v$major.$minor # e.g. hotfix-v0.9
 branch-policy:
   significant-part: minor # major, minor, patch
   supported-versions-count: 2
