@@ -12,6 +12,7 @@ permissions: {}
 
 jobs:
   build:
+    if: ${{ github.repository == 'gardener/etcd-backup-restore' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/hotfix-v')) }}
     uses: ./.github/workflows/build.yaml
     secrets:
       dockerhub-auth-token: ${{ secrets.DOCKERHUB_RO_AUTH }}
@@ -23,6 +24,7 @@ jobs:
       mode: release
 
   release-to-github-and-bump:
+    if: ${{ github.repository == 'gardener/etcd-backup-restore' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/hotfix-v')) }}
     uses: gardener/cc-utils/.github/workflows/release.yaml@00522ef3e8504bc7be46394a239a390f112336f6 # 1.2883.0
     needs:
       - build
@@ -34,5 +36,7 @@ jobs:
       packages: write
     with:
       release-commit-target: branch
+      create-release-branch: true
+      cleanup-release-branches: true
       next-version: ${{ inputs.next-version }}
       slack-channel-id: C0177NLL8V9 # #gardener-etcd
