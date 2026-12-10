@@ -321,10 +321,10 @@ func TestNewSwiftSnapStoreObjectStorageServiceType(t *testing.T) {
 	}
 
 	tests := []struct {
-		name           string
-		catalogType    string
 		credentialsDir func(authURL string) map[string]string // credential directory files (OPENSTACK_APPLICATION_CREDENTIALS)
 		credentialJSON func(authURL string) string            // JSON credential file (OPENSTACK_APPLICATION_CREDENTIALS_JSON)
+		name           string
+		catalogType    string
 		wantErr        bool
 	}{
 		{
