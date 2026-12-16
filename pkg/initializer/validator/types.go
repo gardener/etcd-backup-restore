@@ -40,12 +40,11 @@ const (
 )
 
 const (
-	snapSuffix                    = ".snap"
-	connectionTimeout             = time.Duration(10 * time.Second)
-	embeddedEtcdPingLimitDuration = 60 * time.Second
-	timeoutToOpenBoltDB           = 120 * time.Second
-	podNamespace                  = "POD_NAMESPACE"
-	safeGuard                     = "safe_guard"
+	snapSuffix          = ".snap"
+	connectionTimeout   = time.Duration(10 * time.Second)
+	timeoutToOpenBoltDB = 120 * time.Second
+	podNamespace        = "POD_NAMESPACE"
+	safeGuard           = "safe_guard"
 )
 
 // Mode is the Validation mode passed on to the DataValidator

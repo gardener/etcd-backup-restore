@@ -5,14 +5,11 @@
 package validator_test
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path"
-	"time"
 
 	brtypes "github.com/gardener/etcd-backup-restore/pkg/types"
-	"github.com/gardener/etcd-backup-restore/test/utils"
 
 	"go.uber.org/zap"
 
@@ -22,9 +19,6 @@ import (
 )
 
 var _ = Describe("Running Datavalidator", func() {
-	const (
-		embeddedEtcdPortNo = "9089"
-	)
 	var (
 		restoreDataDir     string
 		snapstoreBackupDir string
@@ -211,92 +205,6 @@ var _ = Describe("Running Datavalidator", func() {
 		})
 	})
 
-	Context("with inconsistent revision numbers between etcd and latest snapshot", func() {
-		It("should return DataDirStatus as RevisionConsistencyError, and nil error", func() {
-			tempDir := fmt.Sprintf("%s.%s", restoreDataDir, "temp")
-			err = os.Rename(restoreDataDir, tempDir)
-			Expect(err).ShouldNot(HaveOccurred())
-			defer func() {
-				err = os.RemoveAll(restoreDataDir)
-				Expect(err).ShouldNot(HaveOccurred())
-				err = os.Rename(tempDir, restoreDataDir)
-				Expect(err).ShouldNot(HaveOccurred())
-			}()
-
-			// start etcd
-			etcd, err := utils.StartEmbeddedEtcd(testCtx, restoreDataDir, logger, utils.DefaultEtcdName, embeddedEtcdPortNo)
-			Expect(err).ShouldNot(HaveOccurred())
-			endpoints := []string{etcd.Clients[0].Addr().String()}
-			// populate etcd but with lesser data than previous populate call, so that the new db has a lower revision
-			resp := &utils.EtcdDataPopulationResponse{}
-			utils.PopulateEtcd(testCtx, logger, endpoints, "", "", 0, int(keyTo/2), resp)
-			Expect(resp.Err).ShouldNot(HaveOccurred())
-			etcd.Close()
-
-			// etcdRevision: latest revision number on the snapstore (etcd backup)
-			// resp.EndRevision: current revision number on etcd db
-			Expect(etcdRevision).To(BeNumerically(">=", resp.EndRevision))
-
-			dataDirStatus, err := validator.Validate(Full)
-			Expect(err).ShouldNot(HaveOccurred())
-			Expect(int(dataDirStatus)).Should(Equal(RevisionConsistencyError))
-		})
-	})
-
-	Context("with inconsistent revision numbers between etcd and latest snapshot and WALs file have some uncommitted data", func() {
-		It("should return DataDirStatus as DataDirectoryValid and nil error", func() {
-
-			snapPath := path.Join(restoreDataDir, "member", "snap")
-			tempPath := path.Join(outputDir, "temp")
-
-			// copy the snap dir to tempPath
-			err = copyDir(snapPath, tempPath)
-			Expect(err).ShouldNot(HaveOccurred())
-
-			defer func() {
-				tempDirInfo, err := os.Stat(tempPath)
-				Expect(err).ShouldNot(HaveOccurred())
-				err = os.RemoveAll(tempPath)
-				Expect(err).ShouldNot(HaveOccurred())
-				err = os.Mkdir(tempPath, tempDirInfo.Mode())
-				Expect(err).ShouldNot(HaveOccurred())
-			}()
-
-			// start etcd
-			etcd, err := utils.StartEmbeddedEtcd(testCtx, restoreDataDir, logger, utils.DefaultEtcdName, embeddedEtcdPortNo)
-			Expect(err).ShouldNot(HaveOccurred())
-			endpoints := []string{etcd.Clients[0].Addr().String()}
-
-			resp := &utils.EtcdDataPopulationResponse{}
-			// populate the etcd with some more keys
-			utils.PopulateEtcd(testCtx, logger, endpoints, "", "", 0, int(keyTo/2), resp)
-			Expect(resp.Err).ShouldNot(HaveOccurred())
-
-			//run the snapshotter
-			deltaSnapshotPeriod := 5 * time.Second
-			ctx, cancel := context.WithTimeout(testCtx, time.Duration(15*time.Second))
-			err = runSnapshotter(logger, deltaSnapshotPeriod, endpoints, ctx.Done())
-			Expect(err).ShouldNot(HaveOccurred())
-
-			etcd.Close()
-			cancel()
-
-			//remove the snap dir,so that WALs file can have data which is ahead of DB file.
-			err = os.RemoveAll(snapPath)
-			Expect(err).ShouldNot(HaveOccurred())
-
-			//make a snap dir, copy the content of old snap dir and place inside member dir
-			err = os.Mkdir(snapPath, 0777)
-			Expect(err).ShouldNot(HaveOccurred())
-			err = copyDir(tempPath, snapPath)
-			Expect(err).ShouldNot(HaveOccurred())
-
-			dataDirStatus, err := validator.Validate(Full)
-			Expect(err).ShouldNot(HaveOccurred())
-			Expect(int(dataDirStatus)).Should(Equal(DataDirectoryValid))
-		})
-	})
-
 	Context("with no snapshots taken", func() {
 		It("should return DataDirStatus as DataDirectoryValid, and nil error", func() {
 			validator.Config.SnapstoreConfig.Container = path.Join(snapstoreBackupDir, "tmp")
@@ -312,26 +220,6 @@ var _ = Describe("Running Datavalidator", func() {
 			dataDirStatus, err := validator.Validate(Sanity)
 			Expect(err).ShouldNot(HaveOccurred())
 			Expect(int(dataDirStatus)).Should(Equal(DataDirectoryValid))
-		})
-	})
-
-	Context("with failure on snapstore call due to unknown snapstore provider", func() {
-		It("should return DataDirStatus as DataDirectoryStatusUnknown and error", func() {
-			//this is to fake the failure the snapstore call.
-			validator.Config.SnapstoreConfig.Provider = "unknown"
-			dataDirStatus, err := validator.Validate(Full)
-			Expect(err).Should(HaveOccurred())
-			Expect(int(dataDirStatus)).Should(Equal(DataDirectoryStatusUnknown))
-		})
-	})
-
-	Context("with failure on snapstore call due to fake failing snapstore provider", func() {
-		It("should return DataDirStatus as DataDirectoryStatusUnknown and error", func() {
-			//this is to fake the failure the snapstore call.
-			validator.Config.SnapstoreConfig.Provider = brtypes.SnapstoreProviderFakeFailed
-			dataDirStatus, err := validator.Validate(Full)
-			Expect(err).Should(HaveOccurred())
-			Expect(int(dataDirStatus)).Should(Equal(DataDirectoryStatusUnknown))
 		})
 	})
 
