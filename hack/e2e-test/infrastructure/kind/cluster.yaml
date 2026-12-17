@@ -2,12 +2,11 @@ kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
 nodes:
 - role: control-plane
-  image: kindest/node:v1.32.2
+  image: kindest/node:v1.32.2@sha256:142f543559cc55d64e1ab9341df08e5ced84bd2e893736da8f51320f26f5950b
   extraPortMappings:
-  # For localstack
-    # port-forward the 4566 port from host machine to localstack svc running inside the kind cluster
-  - containerPort: 4566
-    hostPort: 4566
+  # For AWS Emulator
+  - containerPort: 9297
+    hostPort: 9297
     listenAddress: "127.0.0.1"
     protocol: TCP
   # For Fake-GCS
