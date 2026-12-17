@@ -5,34 +5,22 @@
 package validator
 
 import (
-	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path"
-	"time"
 
 	"github.com/gardener/etcd-backup-restore/pkg/etcdutil"
-	"github.com/gardener/etcd-backup-restore/pkg/etcdutil/client"
 	"github.com/gardener/etcd-backup-restore/pkg/miscellaneous"
-	"github.com/gardener/etcd-backup-restore/pkg/snapstore"
-	brtypes "github.com/gardener/etcd-backup-restore/pkg/types"
 
-	"github.com/sirupsen/logrus"
 	bolt "go.etcd.io/bbolt"
-	clientv3 "go.etcd.io/etcd/client/v3"
 	"go.etcd.io/etcd/raft/v3/raftpb"
 	"go.etcd.io/etcd/server/v3/etcdserver/api/snap"
 	"go.etcd.io/etcd/server/v3/wal"
 	"go.etcd.io/etcd/server/v3/wal/walpb"
 	"go.uber.org/zap"
-)
-
-const (
-	defaultMaxRequestBytes = 10 * 1024 * 1024 //10Mib
-	defaultMaxTxnOps       = 10 * 1024
 )
 
 var (
@@ -128,12 +116,12 @@ func (d *DataValidator) sanityCheck() (DataDirStatus, error) {
 	}
 
 	if d.Config.SnapstoreConfig == nil || len(d.Config.SnapstoreConfig.Provider) == 0 {
-		d.Logger.Info("Skipping check for revision consistency, since no snapstore configured.")
+		d.Logger.Info("Skipping check for revision, since no snapstore configured.")
 		return DataDirectoryValid, nil
 	}
 
-	d.Logger.Info("Checking for Etcd revision...")
-	etcdRevision, err := getLatestEtcdRevision(d.backendPath())
+	d.Logger.Info("Checking the etcd backend DB file...")
+	_, err = getLatestEtcdRevision(d.backendPath())
 	if err != nil && errors.Is(err, bolt.ErrTimeout) {
 		d.Logger.Errorf("another etcd process is using %v and holds the file lock", d.backendPath())
 		return FailToOpenBoltDBError, err
@@ -149,23 +137,7 @@ func (d *DataValidator) sanityCheck() (DataDirStatus, error) {
 		return BoltDBCorrupt, nil
 	}
 
-	if d.OriginalClusterSize > 1 {
-		d.Logger.Info("Skipping check for revision consistency of etcd member as it will get in sync with etcd leader.")
-		return DataDirectoryValid, nil
-	}
-
-	d.Logger.Info("Checking for etcd revision consistency...")
-	etcdRevisionStatus, latestSnapshotRevision, err := d.checkEtcdDataRevisionConsistency(etcdRevision)
-
-	// if etcd revision is inconsistent with latest snapshot revision then
-	//   check the etcd revision consistency by starting an embedded etcd since the WALs file can have uncommited data which it was unable to flush to Bolt DB
-	if etcdRevisionStatus == RevisionConsistencyError {
-		d.Logger.Info("Checking for Full revision consistency...")
-		fullRevisionConsistencyStatus, err := d.checkFullRevisionConsistency(dataDir, latestSnapshotRevision)
-		return fullRevisionConsistencyStatus, err
-	}
-
-	return etcdRevisionStatus, err
+	return DataDirectoryValid, nil
 }
 
 // checkStatus checks/filter the status of sanity check.
@@ -311,96 +283,6 @@ func verifyDB(path string) error {
 	})
 }
 
-// checkEtcdDataRevisionConsistency compares the latest revision of the etcd db file and the latest snapshot revision to verify that the etcd revision is not lesser than snapshot revision.
-// Return DataDirStatus and latest snapshot revision.
-func (d *DataValidator) checkEtcdDataRevisionConsistency(etcdRevision int64) (DataDirStatus, int64, error) {
-	var latestSnapshotRevision int64
-	latestSnapshotRevision = 0
-
-	store, err := snapstore.GetSnapstore(d.Config.SnapstoreConfig)
-	if err != nil {
-		return DataDirectoryStatusUnknown, latestSnapshotRevision, fmt.Errorf("unable to fetch snapstore: %v", err)
-	}
-
-	fullSnap, deltaSnaps, err := miscellaneous.GetLatestFullSnapshotAndDeltaSnapList(store)
-	if err != nil {
-		return DataDirectoryStatusUnknown, latestSnapshotRevision, fmt.Errorf("unable to get snapshots from store: %v", err)
-	}
-	if len(deltaSnaps) != 0 {
-		latestSnapshotRevision = deltaSnaps[len(deltaSnaps)-1].LastRevision
-	} else if fullSnap != nil {
-		latestSnapshotRevision = fullSnap.LastRevision
-	} else {
-		d.Logger.Infof("No snapshot found.")
-		return DataDirectoryValid, latestSnapshotRevision, nil
-	}
-
-	if etcdRevision < latestSnapshotRevision {
-		d.Logger.Infof("current etcd revision (%d) is less than latest snapshot revision (%d)", etcdRevision, latestSnapshotRevision)
-		return RevisionConsistencyError, latestSnapshotRevision, nil
-	}
-
-	return DataDirectoryValid, latestSnapshotRevision, nil
-}
-
-// checkFullRevisionConsistency starts an embedded etcd and then compares the latest revision of etcd db file and the latest snapshot revision to verify that the etcd revision is not lesser than snapshot revision.
-// Return DataDirStatus indicating whether WALs file have uncommited data which it was unable to flush to DB or latest DB revision is still less than snapshot revision.
-func (d *DataValidator) checkFullRevisionConsistency(dataDir string, latestSnapshotRevision int64) (DataDirStatus, error) {
-	var latestSyncedEtcdRevision int64
-
-	d.Logger.Info("Starting embedded etcd server...")
-	ro := &brtypes.RestoreOptions{
-		Config: &brtypes.RestorationConfig{
-			DataDir:                dataDir,
-			EmbeddedEtcdQuotaBytes: d.Config.EmbeddedEtcdQuotaBytes,
-			MaxRequestBytes:        defaultMaxRequestBytes,
-			MaxTxnOps:              defaultMaxTxnOps,
-		},
-	}
-	e, err := miscellaneous.StartEmbeddedEtcd(logrus.NewEntry(d.Logger), ro)
-	if err != nil {
-		d.Logger.Infof("unable to start embedded etcd: %v", err)
-		return DataDirectoryCorrupt, err
-	}
-	defer e.Close()
-
-	clientFactory := etcdutil.NewClientFactory(nil, brtypes.EtcdConnectionConfig{
-		Endpoints:         []string{e.Clients[0].Addr().String()},
-		InsecureTransport: true,
-	})
-	clientKV, err := clientFactory.NewKV()
-	if err != nil {
-		d.Logger.Infof("unable to get the embedded etcd KV client: %v", err)
-		return DataDirectoryCorrupt, err
-	}
-	defer clientKV.Close()
-
-	timer := time.NewTimer(embeddedEtcdPingLimitDuration)
-
-waitLoop:
-	for {
-		select {
-		case <-timer.C:
-			break waitLoop
-		default:
-			latestSyncedEtcdRevision, err = getLatestSyncedRevision(clientKV, d.Logger)
-			if err == nil && latestSyncedEtcdRevision >= latestSnapshotRevision {
-				d.Logger.Infof("After starting embeddedEtcd backend DB file revision (%d) is greater than or equal to latest snapshot revision (%d): no data loss", latestSyncedEtcdRevision, latestSnapshotRevision)
-				break waitLoop
-			}
-			time.Sleep(1 * time.Second)
-		}
-	}
-	defer timer.Stop()
-
-	if latestSyncedEtcdRevision < latestSnapshotRevision {
-		d.Logger.Infof("After starting embeddedEtcd backend DB file revision (%d) is less than  latest snapshot revision (%d): possible data loss", latestSyncedEtcdRevision, latestSnapshotRevision)
-		return RevisionConsistencyError, nil
-	}
-
-	return DataDirectoryValid, nil
-}
-
 // getLatestEtcdRevision finds out the latest revision on the etcd db file without starting etcd server or an embedded etcd server.
 func getLatestEtcdRevision(path string) (int64, error) {
 	if _, err := os.Stat(path); err != nil {
@@ -443,20 +325,4 @@ func getLatestEtcdRevision(path string) (int64, error) {
 	}
 
 	return rev, nil
-}
-
-// getLatestSyncedRevision finds out the latest revision on etcd db file when embedded etcd is started to double check the latest revision of etcd db file.
-func getLatestSyncedRevision(client client.KVCloser, logger *logrus.Logger) (int64, error) {
-	var latestSyncedRevision int64
-
-	ctx, cancel := context.WithTimeout(context.TODO(), connectionTimeout)
-	defer cancel()
-	resp, err := client.Get(ctx, "", clientv3.WithLastRev()...)
-	if err != nil {
-		logger.Errorf("failed to get the latest etcd revision: %v\n", err)
-		return latestSyncedRevision, err
-	}
-	latestSyncedRevision = resp.Header.Revision
-
-	return latestSyncedRevision, nil
 }
