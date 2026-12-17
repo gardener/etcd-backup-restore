@@ -67,6 +67,10 @@ type swiftCredentials struct {
 	DomainName string `json:"domainName"`
 	Region     string `json:"region"`
 	TenantName string `json:"tenantName"`
+	// ObjectStorageServiceType is the optional type under which the Swift-compatible object storage API is registered
+	// in the Keystone service catalog. If empty, the gophercloud default ("object-store") is used.
+	// It is not a credential, but configuration that is passed along with the credentials.
+	ObjectStorageServiceType string `json:"objectStorageServiceType"`
 	passwordCredential
 	applicationCredential
 }
@@ -78,7 +82,7 @@ const (
 
 // NewSwiftSnapStore create new SwiftSnapStore from shared configuration with specified bucket
 func NewSwiftSnapStore(config *brtypes.SnapstoreConfig) (*SwiftSnapStore, error) {
-	clientOpts, err := getClientOpts(config)
+	clientOpts, serviceType, err := getClientOpts(config)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +100,9 @@ func NewSwiftSnapStore(config *brtypes.SnapstoreConfig) (*SwiftSnapStore, error)
 		return nil, err
 
 	}
+	// An empty service type makes gophercloud fall back to its default for object storage ("object-store").
 	client, err := openstack.NewObjectStorageV1(provider, gophercloud.EndpointOpts{
+		Type:   serviceType,
 		Region: os.Getenv("OS_REGION_NAME"),
 	})
 	if err != nil {
@@ -107,14 +113,16 @@ func NewSwiftSnapStore(config *brtypes.SnapstoreConfig) (*SwiftSnapStore, error)
 
 }
 
-func getClientOpts(config *brtypes.SnapstoreConfig) (*clientconfig.ClientOpts, error) {
+// getClientOpts returns the client options used for authentication and, additionally, the optional object storage
+// service type that is configured alongside the credentials. The service type is empty if it is not configured.
+func getClientOpts(config *brtypes.SnapstoreConfig) (*clientconfig.ClientOpts, string, error) {
 	prefix := getEnvPrefixString(config)
 	if filename, isSet := os.LookupEnv(prefix + swiftCredentialJSONFile); isSet {
-		clientOpts, err := readSwiftCredentialsJSON(filename)
+		clientOpts, serviceType, err := readSwiftCredentialsJSON(filename)
 		if err != nil {
-			return &clientconfig.ClientOpts{}, fmt.Errorf("error getting credentials using %v file with error: %w", filename, err)
+			return &clientconfig.ClientOpts{}, "", fmt.Errorf("error getting credentials using %v file with error: %w", filename, err)
 		}
-		return clientOpts, nil
+		return clientOpts, serviceType, nil
 	}
 
 	// TODO: @renormalize Remove this extra handling in v0.31.0
@@ -122,47 +130,48 @@ func getClientOpts(config *brtypes.SnapstoreConfig) (*clientconfig.ClientOpts, e
 	if dir, isSet := os.LookupEnv(prefix + swiftCredentialDirectory); isSet {
 		jsonCredentialFile, err := findFileWithExtensionInDir(dir, ".json")
 		if err != nil {
-			return &clientconfig.ClientOpts{}, fmt.Errorf("error getting credentials using %v JSON file in a directory with error: %w", jsonCredentialFile, err)
+			return &clientconfig.ClientOpts{}, "", fmt.Errorf("error getting credentials using %v JSON file in a directory with error: %w", jsonCredentialFile, err)
 		}
 		if jsonCredentialFile != "" {
-			clientOpts, err := readSwiftCredentialsJSON(jsonCredentialFile)
+			clientOpts, serviceType, err := readSwiftCredentialsJSON(jsonCredentialFile)
 			if err != nil {
-				return &clientconfig.ClientOpts{}, fmt.Errorf("error getting credentials using %v JSON file in a directory with error: %w", jsonCredentialFile, err)
+				return &clientconfig.ClientOpts{}, "", fmt.Errorf("error getting credentials using %v JSON file in a directory with error: %w", jsonCredentialFile, err)
 			}
-			return clientOpts, nil
+			return clientOpts, serviceType, nil
 		}
 		// Non JSON credential files might exist in the credential directory, do not return
 	}
 
 	if dir, isSet := os.LookupEnv(prefix + swiftCredentialDirectory); isSet {
-		clientOpts, err := readSwiftCredentialFiles(dir)
+		clientOpts, serviceType, err := readSwiftCredentialFiles(dir)
 		if err != nil {
-			return &clientconfig.ClientOpts{}, fmt.Errorf("error getting credentials from %v directory with error: %w", dir, err)
+			return &clientconfig.ClientOpts{}, "", fmt.Errorf("error getting credentials from %v directory with error: %w", dir, err)
 		}
-		return clientOpts, nil
+		return clientOpts, serviceType, nil
 	}
 
 	// If a neither a swiftCredentialFile nor a swiftCredentialJSONFile was found, fall back to
 	// retrieving credentials from environment variables.
 	// If the snapstore is used as source during a copy operation all environment variables have a SOURCE_OS_ prefix.
+	// The service type cannot be configured when credentials are provided via environment variables.
 	if config.IsSource {
-		return &clientconfig.ClientOpts{EnvPrefix: envPrefixSource}, nil
+		return &clientconfig.ClientOpts{EnvPrefix: envPrefixSource}, "", nil
 	}
 
 	// Otherwise, the environment variable prefix is defined in each function that attempts to get the environment variable.
 	// For example: https://github.com/gardener/etcd-backup-restore/blob/9e80a31b8f319b1d29f07781b609a97bfff65916/vendor/github.com/gophercloud/utils/openstack/clientconfig/requests.go#L335
 	// That is why it must be left empty.
-	return &clientconfig.ClientOpts{}, nil
+	return &clientconfig.ClientOpts{}, "", nil
 }
 
-func readSwiftCredentialsJSON(filename string) (*clientconfig.ClientOpts, error) {
+func readSwiftCredentialsJSON(filename string) (*clientconfig.ClientOpts, string, error) {
 	cred, err := swiftCredentialsFromJSON(filename)
 	if err != nil {
-		return &clientconfig.ClientOpts{}, err
+		return &clientconfig.ClientOpts{}, "", err
 	}
 
 	if err := os.Setenv("OS_TENANT_NAME", cred.TenantName); err != nil {
-		return nil, fmt.Errorf("error setting tenant name: %w", err)
+		return nil, "", fmt.Errorf("error setting tenant name: %w", err)
 	}
 
 	if cred.AuthType == authTypeV3ApplicationCredential {
@@ -176,7 +185,7 @@ func readSwiftCredentialsJSON(filename string) (*clientconfig.ClientOpts, error)
 				ApplicationCredentialSecret: cred.ApplicationCredentialSecret,
 			},
 			RegionName: cred.Region,
-		}, nil
+		}, cred.ObjectStorageServiceType, nil
 	}
 
 	// if authType == authTypePassword
@@ -188,7 +197,7 @@ func readSwiftCredentialsJSON(filename string) (*clientconfig.ClientOpts, error)
 			Username:   cred.Username,
 		},
 		RegionName: cred.Region,
-	}, nil
+	}, cred.ObjectStorageServiceType, nil
 }
 
 // swiftCredentialsFromJSON obtains Swift credentials from a JSON value.
@@ -207,17 +216,19 @@ func swiftCredentialsFromJSON(filename string) (*swiftCredentials, error) {
 		return cred, err
 	}
 
+	cred.ObjectStorageServiceType = strings.TrimSpace(cred.ObjectStorageServiceType)
+
 	return cred, nil
 }
 
-func readSwiftCredentialFiles(dirname string) (*clientconfig.ClientOpts, error) {
+func readSwiftCredentialFiles(dirname string) (*clientconfig.ClientOpts, string, error) {
 	cred, err := readSwiftCredentialDir(dirname)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	if err := os.Setenv("OS_TENANT_NAME", cred.TenantName); err != nil {
-		return nil, fmt.Errorf("error setting tenant name: %w", err)
+		return nil, "", fmt.Errorf("error setting tenant name: %w", err)
 	}
 
 	if cred.AuthType == authTypeV3ApplicationCredential {
@@ -231,7 +242,7 @@ func readSwiftCredentialFiles(dirname string) (*clientconfig.ClientOpts, error) 
 				ApplicationCredentialSecret: cred.ApplicationCredentialSecret,
 			},
 			RegionName: cred.Region,
-		}, nil
+		}, cred.ObjectStorageServiceType, nil
 	}
 
 	// if authType == authTypePassword
@@ -243,7 +254,7 @@ func readSwiftCredentialFiles(dirname string) (*clientconfig.ClientOpts, error) 
 			Username:   cred.Username,
 		},
 		RegionName: cred.Region,
-	}, nil
+	}, cred.ObjectStorageServiceType, nil
 }
 
 func readSwiftCredentialDir(dirName string) (*swiftCredentials, error) {
@@ -284,6 +295,12 @@ func readSwiftCredentialDir(dirName string) (*swiftCredentials, error) {
 				return nil, err
 			}
 			cred.Region = string(data)
+		case "objectStorageServiceType":
+			data, err := os.ReadFile(dirName + "/objectStorageServiceType") // #nosec G304 -- this is a trusted file, obtained via user input.
+			if err != nil {
+				return nil, err
+			}
+			cred.ObjectStorageServiceType = strings.TrimSpace(string(data))
 		case "tenantName":
 			data, err := os.ReadFile(dirName + "/tenantName") // #nosec G304 -- this is a trusted file, obtained via user input.
 			if err != nil {
