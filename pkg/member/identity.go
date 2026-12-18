@@ -62,37 +62,40 @@ func ParseMemberIDFromIdentity(identity string) (uint64, error) {
 	return memberID, nil
 }
 
-// ResolveLocalMemberID returns the local member's ID by checking the k8s lease
-// first, then falling back to the on-disk member-id file. Returns false if
+// ResolveLocalMemberID returns the local member's ID by checking the on-disk
+// member-id file first, then falling back to the k8s lease. Returns false if
 // neither source has an ID (fresh member).
 //
-// The lease fallback only applies when the lease is genuinely absent (NotFound).
-// Any other API error (RBAC denial, timeout, parse failure) is propagated as-is
-// so the caller can fail closed rather than silently bypass the guard.
+// The file is preferred because it lives on the PV next to the etcd data it
+// describes.
+//
+// If the file cannot be read or parsed, the lease is tried instead. If the
+// lease has no ID either, the file error is returned.
 func ResolveLocalMemberID(ctx context.Context, logger *logrus.Entry, dataDir string, k8sClient client.Client, podNamespace, memberName string) (uint64, bool, error) {
+	memberID, ok, fileErr := ReadLocalMemberIDFromFile(logger, dataDir)
+	if fileErr == nil && ok {
+		return memberID, true, nil
+	}
+	if fileErr != nil {
+		logger.Warnf("could not read member ID from file, falling back to lease: %v", fileErr)
+	}
+
 	memberID, ok, leaseErr := ReadLocalMemberIDFromLease(ctx, logger, k8sClient, podNamespace, memberName)
-	if leaseErr != nil {
-		if !apierrors.IsNotFound(leaseErr) {
-			// Non-NotFound errors (RBAC, network, parse) are failures, not
-			// absence. Fall back to the file so a temporary API blip does not
-			// permanently block the member, but if the file is also absent the
-			// caller must fail closed.
-			logger.Warnf("could not read member ID from lease, falling back to file: %v", leaseErr)
-		}
-		// leaseErr == NotFound: lease does not exist yet; fall through to file.
-	} else if ok {
+	if leaseErr == nil && ok {
 		return memberID, true, nil
 	}
 
-	memberID, ok, err := ReadLocalMemberIDFromFile(logger, dataDir)
-	if err != nil {
-		return 0, false, fmt.Errorf("unable to read local member ID from file: %w", err)
+	// A file error is returned because we can't tell whether the member is
+	// fresh. If the file simply doesn't exist, treat the member as fresh, even
+	// when the lease is absent or unreadable.
+	if fileErr != nil {
+		return 0, false, fmt.Errorf("unable to read local member ID from file: %w", fileErr)
 	}
-	if ok {
-		return memberID, true, nil
+	if leaseErr != nil && !apierrors.IsNotFound(leaseErr) {
+		logger.Warnf("could not read member ID from lease: %v", leaseErr)
 	}
 
-	logger.Info("no prior member identity found in lease or file; treating as a fresh member")
+	logger.Info("no prior member identity found in file or lease; treating as a fresh member")
 	return 0, false, nil
 }
 
