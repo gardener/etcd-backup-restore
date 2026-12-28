@@ -34,6 +34,7 @@ The procedure to provide credentials to access the cloud provider object store v
 
 * For `Openstack Swift`:
   1. The secret file should be provided, and the file path should be made available as an environment variable: `OPENSTACK_APPLICATION_CREDENTIALS`.
+  2. By default, the object storage endpoint is looked up in the Keystone service catalog using the service type `object-store`. If the Swift-compatible object storage API is registered under a different service type (for example `object-store-ceph` when it is provided by the Ceph RADOS Gateway), the type can be configured with the optional `objectStorageServiceType` entry. It is read from the credentials directory (file `objectStorageServiceType`) or from the JSON credentials file (key `objectStorageServiceType`). It is not a credential, but configuration that is provided together with the credentials. It cannot be configured if the credentials are provided via `OS_*` environment variables.
 
 * For `Alicloud OSS`:
   1. The secret file should be provided, and the file path should be made available as an environment variable: `ALICLOUD_APPLICATION_CREDENTIALS`.
