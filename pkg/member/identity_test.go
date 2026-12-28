@@ -269,8 +269,21 @@ var _ = Describe("ResolveLocalMemberID", func() {
 		Expect(os.RemoveAll(filepath.Dir(dataDir))).To(Succeed())
 	})
 
-	Context("when the lease holds a valid identity", func() {
-		It("resolves from the lease and does not consult the file", func() {
+	Context("when both the file and the lease hold valid identities", func() {
+		It("prefers the file over the lease", func() {
+			identity := "abcdef:c1c1:Member"
+			cl := fake.NewClientBuilder().WithObjects(newLease(&identity)).Build()
+			Expect(member.WriteMemberIDFile(dataDir, "beef:c1c1:Member")).To(Succeed())
+
+			id, ok, err := member.ResolveLocalMemberID(context.Background(), logEntry, dataDir, cl, ns, leaseName)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(ok).To(BeTrue())
+			Expect(id).To(Equal(uint64(0xbeef)))
+		})
+	})
+
+	Context("when the file is absent but the lease holds a valid identity", func() {
+		It("falls back to the lease", func() {
 			identity := "abcdef:c1c1:Member"
 			cl := fake.NewClientBuilder().WithObjects(newLease(&identity)).Build()
 
@@ -281,8 +294,21 @@ var _ = Describe("ResolveLocalMemberID", func() {
 		})
 	})
 
+	Context("when the file is unparseable but the lease holds a valid identity", func() {
+		It("falls back to the lease", func() {
+			identity := "abcdef:c1c1:Member"
+			cl := fake.NewClientBuilder().WithObjects(newLease(&identity)).Build()
+			Expect(member.WriteMemberIDFile(dataDir, "not-hex:c1c1:Member")).To(Succeed())
+
+			id, ok, err := member.ResolveLocalMemberID(context.Background(), logEntry, dataDir, cl, ns, leaseName)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(ok).To(BeTrue())
+			Expect(id).To(Equal(uint64(0xabcdef)))
+		})
+	})
+
 	Context("when the lease is absent but the file holds a valid identity", func() {
-		It("falls back to the file", func() {
+		It("resolves from the file", func() {
 			cl := fake.NewClientBuilder().Build() // lease NotFound
 			Expect(member.WriteMemberIDFile(dataDir, "beef:c1c1:Member")).To(Succeed())
 
